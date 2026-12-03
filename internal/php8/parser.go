@@ -394,3 +394,16 @@ func (parser *Parser) parseNameToken(nameToken *token.Token) *ast.Name {
 
 	return node
 }
+
+// isSimpleExit reports whether exit/die arguments fit the legacy exit node:
+// none, or one plain positional argument without a trailing comma.
+func isSimpleExit(argumentList *ArgumentList) bool {
+	if len(argumentList.Arguments) == 0 {
+		return true
+	}
+	if len(argumentList.Arguments) != 1 || len(argumentList.SeparatorTkns) != 0 {
+		return false
+	}
+	argument, ok := argumentList.Arguments[0].(*ast.Argument)
+	return ok && argument.Name == nil && argument.VariadicTkn == nil && argument.PlaceholderTkn == nil && argument.AmpersandTkn == nil && argument.Expr != nil
+}

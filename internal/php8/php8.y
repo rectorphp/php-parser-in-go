@@ -259,7 +259,7 @@ import (
 %type <node> absolute_trait_method_reference trait_method_reference property echo_expr
 %type <node> new_expr new_non_dereferenceable new_dereferenceable anonymous_class class_name class_name_reference simple_variable
 %type <node> internal_functions_in_yacc non_empty_array_pair_list array_pair_list
-%type <node> exit_expr scalar lexical_var function_call member_name property_name
+%type <node> scalar lexical_var function_call member_name property_name
 %type <node> variable_class_name dereferencable_scalar constant dereferencable array_object_dereferencable
 %type <node> callable_expr callable_variable static_member new_variable
 %type <node> encaps_var encaps_var_offset echo_expr_list catch_name_list name_list
@@ -4051,22 +4051,45 @@ expr_without_variable:
                     Expr:    $2,
                 }
             }
-    |   T_EXIT exit_expr
+    |   T_EXIT ctor_arguments
             {
-                exit := &ast.ExprExit{
-                    ExitTkn: $1,
-                }
-
                 if $2 == nil {
-                    exit.Position = yylex.(*Parser).builder.NewTokenPosition($1)
-                } else {
-                    exit.Position       = yylex.(*Parser).builder.NewTokenNodePosition($1, $2)
-                    exit.OpenParenthesisTkn  = $2.(*ast.ExprBrackets).OpenParenthesisTkn
-                    exit.Expr                = $2.(*ast.ExprBrackets).Expr
-                    exit.CloseParenthesisTkn = $2.(*ast.ExprBrackets).CloseParenthesisTkn
-                }
+                    $$ = &ast.ExprExit{
+                        Position: yylex.(*Parser).builder.NewTokenPosition($1),
+                        ExitTkn:  $1,
+                    }
+                } else if argumentList := $2.(*ArgumentList); isSimpleExit(argumentList) {
+                    exit := &ast.ExprExit{
+                        Position:            yylex.(*Parser).builder.NewTokenNodePosition($1, $2),
+                        ExitTkn:             $1,
+                        OpenParenthesisTkn:  argumentList.OpenParenthesisTkn,
+                        CloseParenthesisTkn: argumentList.CloseParenthesisTkn,
+                    }
+                    if len(argumentList.Arguments) == 1 {
+                        exit.Expr = argumentList.Arguments[0].(*ast.Argument).Expr
+                    }
 
-                $$ = exit
+                    $$ = exit
+                } else {
+                    // exit() and die() take named, spread and placeholder arguments as a function since PHP 8.4
+                    $$ = &ast.ExprFunctionCall{
+                        Position: yylex.(*Parser).builder.NewTokenNodePosition($1, $2),
+                        Function: &ast.Name{
+                            Position: yylex.(*Parser).builder.NewTokenPosition($1),
+                            Parts: []ast.Vertex{
+                                &ast.NamePart{
+                                    Position:  yylex.(*Parser).builder.NewTokenPosition($1),
+                                    StringTkn: $1,
+                                    Value:     $1.Value,
+                                },
+                            },
+                        },
+                        OpenParenthesisTkn:  argumentList.OpenParenthesisTkn,
+                        Args:                argumentList.Arguments,
+                        SeparatorTkns:       argumentList.SeparatorTkns,
+                        CloseParenthesisTkn: argumentList.CloseParenthesisTkn,
+                    }
+                }
             }
     |   '@' expr
             {
@@ -4396,22 +4419,6 @@ class_name_reference:
             }
     // Since PHP 8.0 `new` takes any expression in parentheses: `new ($a . 'B')`.
     |   '(' expr ')'
-            {
-                $$ = &ast.ExprBrackets{
-                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
-                    OpenParenthesisTkn:  $1,
-                    Expr:                $2,
-                    CloseParenthesisTkn: $3,
-                }
-            }
-;
-
-exit_expr:
-        /* empty */
-            {
-                $$ = nil
-            }
-    |   '(' optional_expr ')'
             {
                 $$ = &ast.ExprBrackets{
                     Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
