@@ -260,7 +260,7 @@ import (
 %type <node> new_expr new_non_dereferenceable new_dereferenceable anonymous_class class_name class_name_reference simple_variable
 %type <node> internal_functions_in_yacc non_empty_array_pair_list array_pair_list
 %type <node> exit_expr scalar lexical_var function_call member_name property_name
-%type <node> variable_class_name dereferencable_scalar constant dereferencable
+%type <node> variable_class_name dereferencable_scalar constant dereferencable array_object_dereferencable
 %type <node> callable_expr callable_variable static_member new_variable
 %type <node> encaps_var encaps_var_offset echo_expr_list catch_name_list name_list
 %type <node> if_stmt const_list non_empty_argument_list property_list
@@ -4484,6 +4484,15 @@ dereferencable_scalar:
                     Value:     $1.Value,
                 }
             }
+    |   '"' encaps_list '"'
+            {
+                $$ = &ast.ScalarEncapsed{
+                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
+                    OpenQuoteTkn:  $1,
+                    Parts:         $2,
+                    CloseQuoteTkn: $3,
+                }
+            }
 ;
 
 scalar:
@@ -4501,6 +4510,60 @@ scalar:
                     Position: yylex.(*Parser).builder.NewTokenPosition($1),
                     NumberTkn: $1,
                     Value:     $1.Value,
+                }
+            }
+    |   T_START_HEREDOC T_ENCAPSED_AND_WHITESPACE T_END_HEREDOC
+            {
+                $$ = &ast.ScalarHeredoc{
+                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
+                    OpenHeredocTkn: $1,
+                    Parts: []ast.Vertex{
+                        &ast.ScalarEncapsedStringPart{
+                            Position: yylex.(*Parser).builder.NewTokenPosition($2),
+                            EncapsedStrTkn: $2,
+                            Value:          $2.Value,
+                        },
+                    },
+                    CloseHeredocTkn: $3,
+                }
+            }
+    |   T_START_HEREDOC T_END_HEREDOC
+            {
+                $$ = &ast.ScalarHeredoc{
+                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $2),
+                    OpenHeredocTkn:  $1,
+                    CloseHeredocTkn: $2,
+                }
+            }
+    |   T_START_HEREDOC encaps_list T_END_HEREDOC
+            {
+                $$ = &ast.ScalarHeredoc{
+                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
+                    OpenHeredocTkn:  $1,
+                    Parts:           $2,
+                    CloseHeredocTkn: $3,
+                }
+            }
+    |   dereferencable_scalar
+            {
+                $$ = $1
+            }
+    |   constant
+            {
+                $$ = $1
+            }
+    |   class_constant
+            {
+                $$ = $1
+            }
+;
+
+constant:
+        name
+            {
+                $$ = &ast.ExprConstFetch{
+                    Position: yylex.(*Parser).builder.NewNodePosition($1),
+                    Const: $1,
                 }
             }
     |   T_LINE
@@ -4566,69 +4629,6 @@ scalar:
                     MagicConstTkn: $1,
                     Value:         $1.Value,
                 }
-            }
-    |   T_START_HEREDOC T_ENCAPSED_AND_WHITESPACE T_END_HEREDOC
-            {
-                $$ = &ast.ScalarHeredoc{
-                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
-                    OpenHeredocTkn: $1,
-                    Parts: []ast.Vertex{
-                        &ast.ScalarEncapsedStringPart{
-                            Position: yylex.(*Parser).builder.NewTokenPosition($2),
-                            EncapsedStrTkn: $2,
-                            Value:          $2.Value,
-                        },
-                    },
-                    CloseHeredocTkn: $3,
-                }
-            }
-    |   T_START_HEREDOC T_END_HEREDOC
-            {
-                $$ = &ast.ScalarHeredoc{
-                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $2),
-                    OpenHeredocTkn:  $1,
-                    CloseHeredocTkn: $2,
-                }
-            }
-    |   '"' encaps_list '"'
-            {
-                $$ = &ast.ScalarEncapsed{
-                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
-                    OpenQuoteTkn:  $1,
-                    Parts:         $2,
-                    CloseQuoteTkn: $3,
-                }
-            }
-    |   T_START_HEREDOC encaps_list T_END_HEREDOC
-            {
-                $$ = &ast.ScalarHeredoc{
-                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
-                    OpenHeredocTkn:  $1,
-                    Parts:           $2,
-                    CloseHeredocTkn: $3,
-                }
-            }
-    |   dereferencable_scalar
-            {
-                $$ = $1
-            }
-    |   constant
-            {
-                $$ = $1
-            }
-;
-
-constant:
-        name
-            {
-                $$ = &ast.ExprConstFetch{
-                    Position: yylex.(*Parser).builder.NewNodePosition($1),
-                    Const: $1,
-                }
-            }
-    |   class_constant
-            {
-                $$ = $1
             }
 ;
 
@@ -4741,6 +4741,19 @@ dereferencable:
             }
 ;
 
+// Since PHP 8.0 a constant, including a magic one, is dereferencable as an array
+// or an object: `FOO[0]`, `__DIR__[0]`, `FOO->bar`.
+array_object_dereferencable:
+        dereferencable
+            {
+                $$ = $1
+            }
+    |   constant
+            {
+                $$ = $1
+            }
+;
+
 callable_expr:
         callable_variable
             {
@@ -4770,7 +4783,7 @@ callable_variable:
             {
                 $$ = $1
             }
-    |   dereferencable '[' optional_expr ']'
+    |   array_object_dereferencable '[' optional_expr ']'
             {
                 $$ = &ast.ExprArrayDimFetch{
                     Position: yylex.(*Parser).builder.NewNodeTokenPosition($1, $4),
@@ -4780,17 +4793,7 @@ callable_variable:
                     CloseBracketTkn: $4,
                 }
             }
-    |   constant '[' optional_expr ']'
-            {
-                $$ = &ast.ExprArrayDimFetch{
-                    Position: yylex.(*Parser).builder.NewNodeTokenPosition($1, $4),
-                    Var:             $1,
-                    OpenBracketTkn:  $2,
-                    Dim:             $3,
-                    CloseBracketTkn: $4,
-                }
-            }
-    |   dereferencable T_OBJECT_OPERATOR property_name argument_list
+    |   array_object_dereferencable T_OBJECT_OPERATOR property_name argument_list
             {
                 methodCall := &ast.ExprMethodCall{
                     Position: yylex.(*Parser).builder.NewNodesPosition($1, $4),
@@ -4811,7 +4814,7 @@ callable_variable:
 
                 $$ = methodCall
             }
-    |   dereferencable T_NULLSAFE_OBJECT_OPERATOR property_name argument_list
+    |   array_object_dereferencable T_NULLSAFE_OBJECT_OPERATOR property_name argument_list
             {
                 methodCall := &ast.ExprNullsafeMethodCall{
                     Position: yylex.(*Parser).builder.NewNodesPosition($1, $4),
@@ -4847,7 +4850,7 @@ variable:
             {
                 $$ = $1
             }
-    |   dereferencable T_OBJECT_OPERATOR property_name
+    |   array_object_dereferencable T_OBJECT_OPERATOR property_name
             {
                 propertyFetch := &ast.ExprPropertyFetch{
                     Position: yylex.(*Parser).builder.NewNodesPosition($1, $3),
@@ -4864,7 +4867,7 @@ variable:
 
                 $$ = propertyFetch
             }
-    |   dereferencable T_NULLSAFE_OBJECT_OPERATOR property_name
+    |   array_object_dereferencable T_NULLSAFE_OBJECT_OPERATOR property_name
             {
                 propertyFetch := &ast.ExprNullsafePropertyFetch{
                     Position: yylex.(*Parser).builder.NewNodesPosition($1, $3),
