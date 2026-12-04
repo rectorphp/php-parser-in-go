@@ -19,7 +19,6 @@ type formatter struct {
 	indent       int
 	freeFloating []*token.Token
 
-	lastSemiColon *token.Token
 	// heredocClosed is set after a heredoc's closing label: before PHP 7.3
 	// nothing but a semicolon may follow it on its line.
 	heredocClosed bool
@@ -119,22 +118,15 @@ func (formatter *formatter) formatStmts(list *[]ast.Vertex) {
 	var insertCounter int
 
 	for i, statement := range *list {
-		formatter.lastSemiColon = nil
-
 		if html, ok := statement.(*ast.StmtInlineHtml); ok {
 			// Only open PHP code needs closing: not the start of a file, nor more HTML.
 			if formatter.state != FormatterStateHTML {
-				closeTag := closeTagBefore(html.Value)
-				if formatter.lastSemiColon != nil {
-					formatter.lastSemiColon.Value = append(formatter.lastSemiColon.Value, closeTag...)
-				} else {
-					*list = insert(*list, i+insertCounter, &ast.StmtNop{
-						SemiColonTkn: &token.Token{
-							Value: closeTag,
-						},
-					})
-					insertCounter++
-				}
+				*list = insert(*list, i+insertCounter, &ast.StmtNop{
+					SemiColonTkn: &token.Token{
+						Value: closeTagBefore(html.Value),
+					},
+				})
+				insertCounter++
 			}
 		} else {
 			formatter.addFreeFloating(token.T_WHITESPACE, []byte("\n"))
@@ -156,8 +148,7 @@ func closeTagBefore(html []byte) []byte {
 }
 
 func (formatter *formatter) newSemicolonTkn() *token.Token {
-	formatter.lastSemiColon = formatter.newToken(';', []byte(";"))
-	return formatter.lastSemiColon
+	return formatter.newToken(';', []byte(";"))
 }
 
 func insert(slice []ast.Vertex, index int, values ...ast.Vertex) []ast.Vertex {
