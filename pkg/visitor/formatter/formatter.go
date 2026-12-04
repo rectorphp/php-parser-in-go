@@ -121,15 +121,16 @@ func (formatter *formatter) formatStmts(list *[]ast.Vertex) {
 	for i, statement := range *list {
 		formatter.lastSemiColon = nil
 
-		if _, ok := statement.(*ast.StmtInlineHtml); ok {
+		if html, ok := statement.(*ast.StmtInlineHtml); ok {
 			// Only open PHP code needs closing: not the start of a file, nor more HTML.
 			if formatter.state != FormatterStateHTML {
+				closeTag := closeTagBefore(html.Value)
 				if formatter.lastSemiColon != nil {
-					formatter.lastSemiColon.Value = append(formatter.lastSemiColon.Value, '?', '>')
+					formatter.lastSemiColon.Value = append(formatter.lastSemiColon.Value, closeTag...)
 				} else {
 					*list = insert(*list, i+insertCounter, &ast.StmtNop{
 						SemiColonTkn: &token.Token{
-							Value: []byte("?>"),
+							Value: closeTag,
 						},
 					})
 					insertCounter++
@@ -142,6 +143,16 @@ func (formatter *formatter) formatStmts(list *[]ast.Vertex) {
 
 		statement.Accept(formatter)
 	}
+}
+
+// closeTagBefore returns the closing tag to write before html. PHP drops one
+// newline right after ?>, so html starting with a newline needs another.
+func closeTagBefore(html []byte) []byte {
+	if bytes.HasPrefix(html, []byte("\n")) || bytes.HasPrefix(html, []byte("\r\n")) {
+		return []byte("?>\n")
+	}
+
+	return []byte("?>")
 }
 
 func (formatter *formatter) newSemicolonTkn() *token.Token {
