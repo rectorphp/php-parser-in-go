@@ -116,6 +116,26 @@ func TestPrinterPrintFileAdjacentInlineHtml(test *testing.T) {
 	}
 }
 
+func TestPrinterPrintFileAdjacentInlineHtmlWords(test *testing.T) {
+	buffer := bytes.NewBufferString("")
+
+	printerValue := printer.NewPrinter(buffer).WithState(printer.PrinterStatePHP)
+	node := &ast.Root{
+		Stmts: []ast.Vertex{
+			&ast.StmtInlineHtml{Value: []byte("<b>Hello")},
+			&ast.StmtInlineHtml{Value: []byte("World</b>")},
+		},
+	}
+	node.Accept(printerValue)
+
+	expected := `<b>HelloWorld</b>`
+	actual := buffer.String()
+
+	if expected != actual {
+		test.Errorf("\nexpected: %s\ngot: %s\n", expected, actual)
+	}
+}
+
 // node
 
 func TestPrinterPrintIdentifier(test *testing.T) {

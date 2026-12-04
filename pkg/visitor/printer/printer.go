@@ -482,8 +482,10 @@ func (printer *printer) StmtInlineHtml(node *ast.StmtInlineHtml) {
 	if printer.state == PrinterStatePHP && printer.last != nil && !bytes.HasSuffix(printer.last, []byte("?>")) && !bytes.HasSuffix(printer.last, []byte("?>\n")) {
 		printer.write([]byte("?>"))
 	}
-	// The HTML itself is written as is, without an open tag.
+	// The HTML itself is written as is, without an open tag, and without a
+	// separator from HTML before it.
 	printer.state = PrinterStatePHP
+	printer.last = nil
 
 	printer.printToken(node.InlineHtmlTkn, node.Value)
 	printer.state = PrinterStateHTML
