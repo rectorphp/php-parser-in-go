@@ -272,7 +272,8 @@ import (
 %type <node> isset_variable type return_type type_expr union_type intersection_type class_constant
 %type <node> dnf_parenthesized_intersection
 %type <node> class_modifier
-%type <node> argument_list ctor_arguments
+%type <node> argument_list ctor_arguments argument_no_expr
+%type <node> clone_argument_list non_empty_clone_argument_list
 %type <node> property_hook property_hook_body optional_property_hook_list
 %type <node> trait_adaptations
 %type <node> switch_case_list
@@ -2337,6 +2338,89 @@ non_empty_argument_list:
             }
 ;
 
+// clone() takes function arguments since PHP 8.5 ("clone with"). A single plain argument
+// without a trailing comma is left out here: clone($x) stays the clone expression.
+clone_argument_list:
+        '(' ')'
+            {
+                $$ = &ArgumentList{
+                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $2),
+                    OpenParenthesisTkn: $1,
+                    CloseParenthesisTkn: $2,
+                }
+            }
+    |   '(' non_empty_clone_argument_list possible_comma ')'
+            {
+                argumentList := $2.(*ArgumentList)
+                argumentList.Position = yylex.(*Parser).builder.NewTokensPosition($1, $4)
+                argumentList.OpenParenthesisTkn = $1
+                if $3 != nil {
+                    argumentList.SeparatorTkns = append(argumentList.SeparatorTkns, $3)
+                }
+                argumentList.CloseParenthesisTkn = $4
+
+                $$ = argumentList
+            }
+    |   '(' expr ',' ')'
+            {
+                $$ = &ArgumentList{
+                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $4),
+                    OpenParenthesisTkn: $1,
+                    Arguments: []ast.Vertex{
+                        &ast.Argument{
+                            Position: yylex.(*Parser).builder.NewNodePosition($2),
+                            Expr:     $2,
+                        },
+                    },
+                    SeparatorTkns: []*token.Token{$3},
+                    CloseParenthesisTkn: $4,
+                }
+            }
+    |   '(' T_ELLIPSIS ')'
+            {
+                $$ = &ArgumentList{
+                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
+                    OpenParenthesisTkn: $1,
+                    Arguments: []ast.Vertex{
+                        &ast.Argument{
+                            Position:    yylex.(*Parser).builder.NewTokenPosition($2),
+                            VariadicTkn: $2,
+                        },
+                    },
+                    CloseParenthesisTkn: $3,
+                }
+            }
+;
+
+non_empty_clone_argument_list:
+        expr ',' argument
+            {
+                $$ = &ArgumentList{
+                    Arguments: []ast.Vertex{
+                        &ast.Argument{
+                            Position: yylex.(*Parser).builder.NewNodePosition($1),
+                            Expr:     $1,
+                        },
+                        $3,
+                    },
+                    SeparatorTkns: []*token.Token{$2},
+                }
+            }
+    |   argument_no_expr
+            {
+                $$ = &ArgumentList{
+                    Arguments: []ast.Vertex{$1},
+                }
+            }
+    |   non_empty_clone_argument_list ',' argument
+            {
+                $1.(*ArgumentList).SeparatorTkns = append($1.(*ArgumentList).SeparatorTkns, $2)
+                $1.(*ArgumentList).Arguments = append($1.(*ArgumentList).Arguments, $3)
+
+                $$ = $1
+            }
+;
+
 argument:
         expr
             {
@@ -2345,26 +2429,9 @@ argument:
                     Expr:        $1,
                 }
             }
-    |   identifier ':' expr
+    |   argument_no_expr
             {
-                $$ = &ast.Argument{
-                    Position: yylex.(*Parser).builder.NewTokenNodePosition($1, $3),
-                    Name: &ast.Identifier{
-                        Position: yylex.(*Parser).builder.NewTokenPosition($1),
-                        IdentifierTkn: $1,
-                        Value:         $1.Value,
-                    },
-                    ColonTkn: $2,
-                    Expr:     $3,
-                }
-            }
-    |   T_ELLIPSIS expr
-            {
-                $$ = &ast.Argument{
-                    Position: yylex.(*Parser).builder.NewTokenNodePosition($1, $2),
-                    VariadicTkn: $1,
-                    Expr:        $2,
-                }
+                $$ = $1
             }
     |   T_ELLIPSIS
             {
@@ -2399,6 +2466,30 @@ argument:
                     Position: yylex.(*Parser).builder.NewTokenNodePosition($1, $2),
                     AmpersandTkn: $1,
                     Expr:         $2,
+                }
+            }
+;
+
+argument_no_expr:
+        identifier ':' expr
+            {
+                $$ = &ast.Argument{
+                    Position: yylex.(*Parser).builder.NewTokenNodePosition($1, $3),
+                    Name: &ast.Identifier{
+                        Position: yylex.(*Parser).builder.NewTokenPosition($1),
+                        IdentifierTkn: $1,
+                        Value:         $1.Value,
+                    },
+                    ColonTkn: $2,
+                    Expr:     $3,
+                }
+            }
+    |   T_ELLIPSIS expr
+            {
+                $$ = &ast.Argument{
+                    Position: yylex.(*Parser).builder.NewTokenNodePosition($1, $2),
+                    VariadicTkn: $1,
+                    Expr:        $2,
                 }
             }
 ;
@@ -3489,6 +3580,28 @@ expr_without_variable:
                     Position: yylex.(*Parser).builder.NewTokenNodePosition($1, $2),
                     CloneTkn: $1,
                     Expr:     $2,
+                }
+            }
+    |   T_CLONE clone_argument_list
+            {
+                // clone with arguments is a call of the function clone() since PHP 8.5
+                argumentList := $2.(*ArgumentList)
+                $$ = &ast.ExprFunctionCall{
+                    Position: yylex.(*Parser).builder.NewTokenNodePosition($1, $2),
+                    Function: &ast.Name{
+                        Position: yylex.(*Parser).builder.NewTokenPosition($1),
+                        Parts: []ast.Vertex{
+                            &ast.NamePart{
+                                Position:  yylex.(*Parser).builder.NewTokenPosition($1),
+                                StringTkn: $1,
+                                Value:     $1.Value,
+                            },
+                        },
+                    },
+                    OpenParenthesisTkn:  argumentList.OpenParenthesisTkn,
+                    Args:                argumentList.Arguments,
+                    SeparatorTkns:       argumentList.SeparatorTkns,
+                    CloseParenthesisTkn: argumentList.CloseParenthesisTkn,
                 }
             }
     |   variable T_PLUS_EQUAL expr
