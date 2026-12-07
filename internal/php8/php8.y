@@ -2527,15 +2527,19 @@ non_empty_match_arm_list:
 ;
 
 match_arm:
-        match_arm_cond_list T_DOUBLE_ARROW expr
+        match_arm_cond_list possible_comma T_DOUBLE_ARROW expr
             {
                 condList := $1.(*ParserSeparatedList)
+                if $2 != nil {
+                    condList.SeparatorTkns = append(condList.SeparatorTkns, $2)
+                }
+
                 $$ = &ast.MatchArm{
-                    Position: yylex.(*Parser).builder.NewNodeListNodePosition(condList.Items, $3),
+                    Position: yylex.(*Parser).builder.NewNodeListNodePosition(condList.Items, $4),
                     Exprs:          condList.Items,
                     SeparatorTkns:  condList.SeparatorTkns,
-                    DoubleArrowTkn: $2,
-                    ReturnExpr:     $3,
+                    DoubleArrowTkn: $3,
+                    ReturnExpr:     $4,
                 }
             }
     |   T_DEFAULT T_DOUBLE_ARROW expr
