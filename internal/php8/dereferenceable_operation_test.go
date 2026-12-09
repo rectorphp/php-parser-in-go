@@ -74,6 +74,22 @@ func TestInterpolatedStringMethodCall(test *testing.T) {
 	}
 }
 
+func TestInterpolatedStringFunctionCall(test *testing.T) {
+	root, parserErrors := parsePhp8(`<?php "is_$x"(1);`)
+	if len(parserErrors) != 0 {
+		test.Fatalf("unexpected parser errors: %v", parserErrors)
+	}
+
+	expression := root.(*ast.Root).Stmts[0].(*ast.StmtExpression)
+	call, ok := expression.Expr.(*ast.ExprFunctionCall)
+	if !ok {
+		test.Fatalf("expected *ast.ExprFunctionCall, got %T", expression.Expr)
+	}
+	if _, ok := call.Function.(*ast.ScalarEncapsed); !ok {
+		test.Errorf("expected called function *ast.ScalarEncapsed, got %T", call.Function)
+	}
+}
+
 // A magic constant is not a class name, so `__CLASS__::foo()` stays a syntax error
 // as in PHP.
 func TestMagicConstantStaticCallIsRejected(test *testing.T) {
@@ -87,8 +103,12 @@ func TestDereferenceableOperationRoundTrips(test *testing.T) {
 	for _, source := range []string{
 		`<?php $a = "$str"[0];`,
 		`<?php $a = "$str"[0][1];`,
+		`<?php "$s"[0];`,
+		`<?php "is_$x"(1);`,
+		`<?php "is_$search->mode"($item);`,
 		`<?php $a = "foo"[0];`,
 		`<?php $a = __DIR__[0];`,
+		`<?php $a = __FILE__[0][1];`,
 		`<?php $a = __LINE__[0];`,
 		`<?php $a = FOO[0];`,
 		`<?php $a = \FOO[0];`,
