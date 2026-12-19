@@ -5361,6 +5361,26 @@ encaps_var:
                     },
                 }
             }
+    |   T_VARIABLE T_NULLSAFE_OBJECT_OPERATOR T_STRING
+            {
+                $$ = &ast.ExprNullsafePropertyFetch{
+                    Position: yylex.(*Parser).builder.NewTokensPosition($1, $3),
+                    Var: &ast.ExprVariable{
+                        Position: yylex.(*Parser).builder.NewTokenPosition($1),
+                        Name: &ast.Identifier{
+                            Position: yylex.(*Parser).builder.NewTokenPosition($1),
+                            IdentifierTkn: $1,
+                            Value:         $1.Value,
+                        },
+                    },
+                    ObjectOperatorTkn: $2,
+                    Prop: &ast.Identifier{
+                        Position: yylex.(*Parser).builder.NewTokenPosition($3),
+                        IdentifierTkn: $3,
+                        Value:         $3.Value,
+                    },
+                }
+            }
     |   T_DOLLAR_OPEN_CURLY_BRACES expr '}'
             {
                 $$ = &ast.ScalarEncapsedStringVar{
