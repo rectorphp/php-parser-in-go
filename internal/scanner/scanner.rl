@@ -364,7 +364,12 @@ func (lex *Lexer) Lex() *token.Token {
                 lex.setTokenPosition(tkn);
                 tok = token.T_START_HEREDOC;
 
-                if lex.isHeredocEnd(lex.p+1) {
+                // the check moves the cursor to the label, the scan goes on from the start of its line
+                lineEnd := lex.p
+                isEmpty := lex.isHeredocEnd(lineEnd + 1)
+                lex.p = lineEnd
+
+                if isEmpty {
                     fnext heredoc_end;
                 } else if lex.data[lblStart-1] == '\'' {
                     fnext nowdoc;
@@ -438,6 +443,7 @@ func (lex *Lexer) Lex() *token.Token {
         *|;
 
         heredoc_end := |*
+            [ \t]+ => {lex.addFreeFloatingToken(tkn, token.T_WHITESPACE, lex.ts, lex.te)};
             varname -- ";" => {
                 lex.setTokenPosition(tkn);
                 tok = token.T_END_HEREDOC;

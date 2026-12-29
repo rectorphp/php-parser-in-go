@@ -2337,3 +2337,35 @@ func TestHaltCompilerLineCommentStopsAtCloseTag(test *testing.T) {
 	assert.Equal(test, "?>", string(tkn.Value))
 	assert.Equal(test, "// a ", string(tkn.FreeFloating[len(tkn.FreeFloating)-1].Value))
 }
+
+func TestEmptyHeredocLabel(t *testing.T) {
+	config := conf.Config{
+		Version: &version.Version{
+			Major: 8,
+			Minor: 4,
+		},
+	}
+
+	for _, label := range []string{"E", "EOT"} {
+		for _, indent := range []string{"", "  ", "\t"} {
+			for _, open := range []string{label, "'" + label + "'", "\"" + label + "\""} {
+				lexer := NewLexer([]byte("<?php <<<"+open+"\n"+indent+label+";"), config)
+
+				assert.Equal(t, token.T_START_HEREDOC, lexer.Lex().ID)
+
+				tkn := lexer.Lex()
+				assert.Equal(t, token.T_END_HEREDOC, tkn.ID)
+				assert.Equal(t, label, string(tkn.Value))
+
+				if indent == "" {
+					assert.Equal(t, 0, len(tkn.FreeFloating))
+				} else {
+					assert.Equal(t, 1, len(tkn.FreeFloating))
+					assert.Equal(t, indent, string(tkn.FreeFloating[0].Value))
+				}
+
+				assert.Equal(t, token.ID(int(';')), lexer.Lex().ID)
+			}
+		}
+	}
+}
